@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Test Supabase Connection</title>
+    <script src="https://unpkg.com/@supabase/supabase-js@2"></script>
+    <style>
+        body { font-family: Arial, sans-serif; max-width: 800px; margin: 50px auto; padding: 20px; }
+        .log { background: #f5f5f5; padding: 15px; border-radius: 5px; font-family: monospace; white-space: pre-wrap; max-height: 400px; overflow-y: auto; }
+        button { background: #0070f3; color: white; border: none; padding: 10px 20px; border-radius: 5px; cursor: pointer; margin: 10px 0; }
+        .success { color: green; }
+        .error { color: red; }
+        input { width: 100%; padding: 8px; margin: 5px 0; border: 1px solid #ddd; border-radius: 4px; }
+    </style>
+</head>
+<body>
+    <h1>Test Supabase Connection</h1>
+    
+    <div>
+        <label>Anon Key:</label><br>
+        <input type="password" id="anonKey" placeholder="Enter your anon key">
+        <button onclick="testConnection()">Test Connection</button>
+        <button onclick="testLogin()">Test Login</button>
+    </div>
+
+    <div id="log" class="log"></div>
+
+    <script>
+        const { createClient } = supabase;
+        let supabase = null;
+
+        function log(message, type = '') {
+            const logDiv = document.getElementById('log');
+            const timestamp = new Date().toLocaleTimeString();
+            const className = type ? type : '';
+            logDiv.innerHTML += `<span class="${className}">[${timestamp}] ${message}</span>\n`;
+            logDiv.scrollTop = logDiv.scrollHeight;
+        }
+
+        async function testConnection() {
+            const key = document.getElementById('anonKey').value;
+            
+            if (!key) {
+                log('❌ Please enter Anon Key', 'error');
+                return;
+            }
+
+            supabase = createClient('https://wixxuubimcazzlzsxbfl.supabase.co', key);
+
+            try {
+                log('🔍 Testing Supabase connection...');
+                
+                // Test basic connection
+                const { data, error } = await supabase.from('profiles').select('count', { count: 'exact' });
+                
+                if (error) {
+                    log(`❌ Connection failed: ${error.message}`, 'error');
+                } else {
+                    log('✅ Connection successful!', 'success');
+                    log(`📊 Found ${data.length} profiles`);
+                }
+
+            } catch (err) {
+                log(`❌ Network error: ${err.message}`, 'error');
+            }
+        }
+
+        async function testLogin() {
+            const key = document.getElementById('anonKey').value;
+            
+            if (!key) {
+                log('❌ Please enter Anon Key', 'error');
+                return;
+            }
+
+            supabase = createClient('https://wixxuubimcazzlzsxbfl.supabase.co', key);
+
+            try {
+                log('🔍 Testing login with admin credentials...');
+                
+                const { data, error } = await supabase.auth.signInWithPassword({
+                    email: 'admin@Karansoftware.com',
+                    password: 'Password@123'
+                });
+                
+                if (error) {
+                    log(`❌ Login failed: ${error.message}`, 'error');
+                } else {
+                    log('✅ Login successful!', 'success');
+                    log(`👤 User: ${data.user.email}`);
+                    log(`🆔 ID: ${data.user.id}`);
+                }
+
+            } catch (err) {
+                log(`❌ Network error: ${err.message}`, 'error');
+            }
+        }
+    </script>
+</body>
+</html>

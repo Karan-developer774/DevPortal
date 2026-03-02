@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Create Supabase Users</title>
+    <script src="https://unpkg.com/@supabase/supabase-js@2"></script>
+    <style>
+        body { font-family: Arial, sans-serif; max-width: 800px; margin: 50px auto; padding: 20px; }
+        .log { background: #f5f5f5; padding: 15px; border-radius: 5px; font-family: monospace; white-space: pre-wrap; max-height: 400px; overflow-y: auto; }
+        button { background: #0070f3; color: white; border: none; padding: 10px 20px; border-radius: 5px; cursor: pointer; margin: 10px 0; }
+        button:disabled { background: #ccc; cursor: not-allowed; }
+        .success { color: green; }
+        .error { color: red; }
+    </style>
+</head>
+<body>
+    <h1>Create Supabase Test Users</h1>
+    <p>This will create the test users needed for the application.</p>
+    
+    <div>
+        <label>Supabase URL:</label><br>
+        <input type="text" id="supabaseUrl" value="https://wixxuubimcazzlzsxbfl.supabase.co" style="width: 100%; margin: 10px 0;">
+        
+        <label>Service Role Key:</label><br>
+        <input type="password" id="serviceKey" placeholder="Enter your service role key" style="width: 100%; margin: 10px 0;">
+        
+        <button onclick="createUsers()" id="createBtn">Create Users</button>
+        <button onclick="createTables()" id="tablesBtn">Create Tables First</button>
+    </div>
+    
+    <div id="log" class="log"></div>
+
+    <script>
+        const { createClient } = supabase;
+        let supabase = null;
+
+        function log(message, type = '') {
+            const logDiv = document.getElementById('log');
+            const timestamp = new Date().toLocaleTimeString();
+            const className = type ? type : '';
+            logDiv.innerHTML += `<span class="${className}">[${timestamp}] ${message}</span>\n`;
+            logDiv.scrollTop = logDiv.scrollHeight;
+        }
+
+        async function createTables() {
+            const url = document.getElementById('supabaseUrl').value;
+            const key = document.getElementById('serviceKey').value;
+            
+            if (!url || !key) {
+                log('❌ Please enter both URL and Service Role Key', 'error');
+                return;
+            }
+
+            supabase = createClient(url, key);
+            document.getElementById('tablesBtn').disabled = true;
+            
+            try {
+                log('🔧 Creating profiles table...');
+                
+                // Create profiles table
+                const { error: profilesError } = await supabase.rpc('exec_sql', {
+                    sql: `
+                        CREATE TABLE IF NOT EXISTS profiles (
+                            id UUID REFERENCES auth.users(id) PRIMARY KEY,
+                            email TEXT UNIQUE NOT NULL,
+                            full_name TEXT,
+                            role TEXT NOT NULL CHECK (role IN ('admin', 'employee', 'client')),
+                            created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+                            updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+                        );
+                        
+                        CREATE OR REPLACE FUNCTION public.handle_new_user()
+                        RETURNS TRIGGER AS $$
+                        BEGIN
+                            INSERT INTO public.profiles (id, email, full_name, role)
+                            VALUES (new.id, new.email, new.raw_user_meta_data->>'full_name', 'client');
+                            RETURN new;
+                        END;
+                        $$ LANGUAGE plpgsql SECURITY DEFINER;
+                        
+                        CREATE TRIGGER on_auth_user_created
+                            AFTER INSERT ON auth.users
+                            FOR EACH ROW EXECUTE FUNCTION public.handle_new_user();
+                    `
+                });
+
+                if (profilesError) {
+                    log(`❌ Failed to create profiles table: ${profilesError.message}`, 'error');
+                } else {
+                    log('✅ Profiles table created successfully', 'success');
+                }
+
+                log('🔧 Creating services table...');
+                
+                // Create services table
+                const { error: servicesError } = await supabase.rpc('exec_sql', {
+                    sql: `
+                        CREATE TABLE IF NOT EXISTS services (
+                            id SERIAL PRIMARY KEY,
+                            name TEXT UNIQUE NOT NULL,
+                            description TEXT,
+                            price INTEGER,
+                            duration_days INTEGER,
+                            created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+                        );
+                    `
+                });
+
+                if (servicesError) {
+                    log(`❌ Failed to create services table: ${servicesError.message}`, 'error');
+                } else {
+                    log('✅ Services table created successfully', 'success');
+                }
+
+            } catch (error) {
+                log(`❌ Error creating tables: ${error.message}`, 'error');
+            } finally {
+                document.getElementById('tablesBtn').disabled = false;
+            }
+        }
+
+        async function createUsers() {
+            const url = document.getElementById('supabaseUrl').value;
+            const key = document.getElementById('serviceKey').value;
+            
+            if (!url || !key) {
+                log('❌ Please enter both URL and Service Role Key', 'error');
+                return;
+            }
+
+            supabase = createClient(url, key, {
+                auth: { autoRefreshToken: false, persistSession: false }
+            });
+
+            document.getElementById('createBtn').disabled = true;
+            
+            const users = [
+                { email: 'admin@Karansoftware.com', full_name: 'Karan Admin', role: 'admin' },
+                { email: 'employee@Karansoftware.com', full_name: 'Sam Employee', role: 'employee' },
+                { email: 'client@Karansoftware.com', full_name: 'Alex Client', role: 'client' }
+            ];
+
+            const password = 'Password@123';
+
+            try {
+                log('🌱 Starting user creation...\n');
+
+                for (const user of users) {
+                    try {
+                        log(`📧 Creating ${user.role}: ${user.email}`);
+                        
+                        // Check if user already exists
+                        const { data: existing } = await supabase
+                            .from('profiles')
+                            .select('id')
+                            .eq('email', user.email)
+                            .single();
+
+                        if (existing) {
+                            log(`⏭️  ${user.role} already exists, skipping...`);
+                            continue;
+                        }
+
+                        // Create auth user
+                        const { data: authUser, error: authError } = await supabase.auth.admin.createUser({
+                            email: user.email,
+                            password: password,
+                            email_confirm: true,
+                            user_metadata: {
+                                full_name: user.full_name
+                            }
+                        });
+
+                        if (authError) {
+                            log(`❌ Failed to create ${user.role}: ${authError.message}`, 'error');
+                            continue;
+                        }
+
+                        // Create profile
+                        const { error: profileError } = await supabase.from('profiles').insert({
+                            id: authUser.user.id,
+                            email: user.email,
+                            full_name: user.full_name,
+                            role: user.role
+                        });
+
+                        if (profileError) {
+                            log(`❌ Failed to create profile for ${user.email}: ${profileError.message}`, 'error');
+                        } else {
+                            log(`✅ Created ${user.role}: ${user.email}`, 'success');
+                        }
+
+                    } catch (error) {
+                        log(`❌ Error with ${user.email}: ${error.message}`, 'error');
+                    }
+                }
+
+                // Create services
+                log('\n🔧 Creating services...');
+                const services = [
+                    { name: 'Web Development', description: 'Full-stack web application development', price: 5000, duration_days: 30 },
+                    { name: 'Mobile App', description: 'iOS and Android mobile application development', price: 8000, duration_days: 60 },
+                    { name: 'UI/UX Design', description: 'User interface and experience design', price: 2500, duration_days: 14 },
+                    { name: 'SEO Optimization', description: 'Search engine optimization and marketing', price: 1200, duration_days: 30 },
+                    { name: 'Cloud DevOps', description: 'Cloud infrastructure setup and CI/CD pipelines', price: 3000, duration_days: 20 }
+                ];
+
+                for (const service of services) {
+                    try {
+                        const { error } = await supabase.from('services').insert(service);
+                        if (error) {
+                            log(`❌ Failed to create service ${service.name}: ${error.message}`, 'error');
+                        } else {
+                            log(`✅ Created service: ${service.name}`, 'success');
+                        }
+                    } catch (error) {
+                        log(`❌ Error creating service ${service.name}: ${error.message}`, 'error');
+                    }
+                }
+
+                log('\n✨ User creation complete!');
+                log('\nTest Credentials:');
+                log('─────────────────────────────────────────');
+                users.forEach(u => log(`${u.role.padEnd(10)} │ ${u.email.padEnd(35)} │ ${password}`));
+                log('─────────────────────────────────────────');
+
+            } catch (error) {
+                log(`❌ Fatal error: ${error.message}`, 'error');
+            } finally {
+                document.getElementById('createBtn').disabled = false;
+            }
+        }
+    </script>
+</body>
+</html>

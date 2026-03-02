@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Check User Roles</title>
+    <script src="https://unpkg.com/@supabase/supabase-js@2"></script>
+    <style>
+        body { font-family: Arial, sans-serif; max-width: 800px; margin: 50px auto; padding: 20px; }
+        .log { background: #f5f5f5; padding: 15px; border-radius: 5px; font-family: monospace; white-space: pre-wrap; max-height: 400px; overflow-y: auto; }
+        button { background: #0070f3; color: white; border: none; padding: 10px 20px; border-radius: 5px; cursor: pointer; margin: 10px 0; }
+        .success { color: green; }
+        .error { color: red; }
+        .warning { color: orange; }
+        input { width: 100%; padding: 8px; margin: 5px 0; border: 1px solid #ddd; border-radius: 4px; }
+    </style>
+</head>
+<body>
+    <h1>Check User Roles in Database</h1>
+    
+    <div>
+        <label>Service Role Key:</label><br>
+        <input type="password" id="serviceKey" placeholder="Enter your service role key">
+        <button onclick="checkRoles()">Check Roles</button>
+    </div>
+
+    <div id="log" class="log"></div>
+
+    <script>
+        const { createClient } = supabase;
+        let supabase = null;
+
+        function log(message, type = '') {
+            const logDiv = document.getElementById('log');
+            const timestamp = new Date().toLocaleTimeString();
+            const className = type ? type : '';
+            logDiv.innerHTML += `<span class="${className}">[${timestamp}] ${message}</span>\n`;
+            logDiv.scrollTop = logDiv.scrollHeight;
+        }
+
+        async function checkRoles() {
+            const key = document.getElementById('serviceKey').value;
+            
+            if (!key) {
+                log('❌ Please enter Service Role Key', 'error');
+                return;
+            }
+
+            supabase = createClient('https://wixxuubimcazzlzsxbfl.supabase.co', key, {
+                auth: { autoRefreshToken: false, persistSession: false }
+            });
+
+            try {
+                log('🔍 Checking user roles in profiles table...\n');
+                
+                const { data: profiles, error } = await supabase
+                    .from('profiles')
+                    .select('email, full_name, role, id')
+                    .order('email');
+
+                if (error) {
+                    log(`❌ Error fetching profiles: ${error.message}`, 'error');
+                    return;
+                }
+
+                log('Current Profiles:');
+                log('─────────────────────────────────────────');
+                profiles.forEach(profile => {
+                    log(`${profile.email.padEnd(30)} | ${profile.full_name.padEnd(15)} | ${profile.role.padEnd(10)} | ${profile.id.substring(0, 8)}...`);
+                });
+                log('─────────────────────────────────────────');
+
+                log('\n🔍 Checking auth users...');
+                const { data: users } = await supabase.auth.admin.listUsers();
+                
+                if (users?.users) {
+                    log('Auth Users:');
+                    log('─────────────────────────────────────────');
+                    users.users.forEach(user => {
+                        log(`${user.email.padEnd(30)} | ${user.user_metadata?.full_name || 'N/A'.padEnd(15)} | ${user.id.substring(0, 8)}... | ${user.confirmed_at ? 'Confirmed' : 'Not Confirmed'}`);
+                    });
+                    log('─────────────────────────────────────────');
+
+                    // Check for mismatches
+                    log('\n🔍 Checking for ID mismatches...');
+                    const mismatches = [];
+                    
+                    profiles.forEach(profile => {
+                        const authUser = users.users.find(u => u.email === profile.email);
+                        if (authUser && authUser.id !== profile.id) {
+                            mismatches.push({
+                                email: profile.email,
+                                profileId: profile.id,
+                                authId: authUser.id
+                            });
+                        }
+                    });
+
+                    if (mismatches.length > 0) {
+                        log('❌ FOUND ID MISMATCHES:', 'error');
+                        log('─────────────────────────────────────────');
+                        mismatches.forEach(m => {
+                            log(`${m.email}:`, 'error');
+                            log(`  Profile ID: ${m.profileId}`, 'error');
+                            log(`  Auth ID:    ${m.authId}`, 'error');
+                        });
+                        log('─────────────────────────────────────────');
+                        log('\n🔧 FIX: Update profile IDs to match auth user IDs', 'warning');
+                    } else {
+                        log('✅ All user IDs match correctly!', 'success');
+                    }
+                }
+
+            } catch (err) {
+                log(`❌ Error: ${err.message}`, 'error');
+            }
+        }
+    </script>
+</body>
+</html>

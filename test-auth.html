@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Test Supabase Authentication</title>
+    <script src="https://unpkg.com/@supabase/supabase-js@2"></script>
+    <style>
+        body { font-family: Arial, sans-serif; max-width: 800px; margin: 50px auto; padding: 20px; }
+        .log { background: #f5f5f5; padding: 15px; border-radius: 5px; font-family: monospace; white-space: pre-wrap; max-height: 400px; overflow-y: auto; }
+        button { background: #0070f3; color: white; border: none; padding: 10px 20px; border-radius: 5px; cursor: pointer; margin: 5px; }
+        button:disabled { background: #ccc; cursor: not-allowed; }
+        .success { color: green; }
+        .error { color: red; }
+        .warning { color: orange; }
+        input { width: 100%; padding: 8px; margin: 5px 0; border: 1px solid #ddd; border-radius: 4px; }
+        .section { margin: 20px 0; padding: 15px; border: 1px solid #ddd; border-radius: 5px; }
+        .user-card { background: #f9f9f9; padding: 10px; margin: 5px 0; border-radius: 5px; }
+    </style>
+</head>
+<body>
+    <h1>Test Supabase Authentication & Database</h1>
+    
+    <div class="section">
+        <h3>1. Test Authentication</h3>
+        <button onclick="testLogin('admin')">Test Admin Login</button>
+        <button onclick="testLogin('employee')">Test Employee Login</button>
+        <button onclick="testLogin('client')">Test Client Login</button>
+        <button onclick="testDataAccess()">Test Data Access</button>
+        <button onclick="logout()">Logout</button>
+    </div>
+
+    <div class="section">
+        <h3>2. Seed Data</h3>
+        <button onclick="seedData()">Seed Users & Services</button>
+        <button onclick="createSampleProjects()">Create Sample Projects</button>
+    </div>
+
+    <div class="section">
+        <h3>2. Current User</h3>
+        <div id="userInfo">Not logged in</div>
+    </div>
+
+    <div id="log" class="log"></div>
+
+    <script>
+        const { createClient } = supabase;
+        const supabase = createClient('https://wixxuubimcazzlzsxbfl.supabase.co', 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6IndpeHh1dWJpbWNhenpsenN4YmZsIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzIwOTI2NDEsImV4cCI6MjA4NzY2ODY0MX0hvO3FElZusRzmHUuoNaugj_r-uI3xmblpqm6pz4UKbE');
+
+        function log(message, type = '') {
+            const logDiv = document.getElementById('log');
+            const timestamp = new Date().toLocaleTimeString();
+            const className = type ? type : '';
+            logDiv.innerHTML += `<span class="${className}">[${timestamp}] ${message}</span>\n`;
+            logDiv.scrollTop = logDiv.scrollHeight;
+        }
+
+        function updateUserInfo(user) {
+            const userInfo = document.getElementById('userInfo');
+            if (user) {
+                userInfo.innerHTML = `
+                    <div class="user-card">
+                        <strong>Logged in as:</strong> ${user.email}<br>
+                        <strong>ID:</strong> ${user.id}<br>
+                        <strong>Role:</strong> <span id="userRole">Loading...</span>
+                    </div>
+                `;
+                fetchUserRole(user.id);
+            } else {
+                userInfo.innerHTML = 'Not logged in';
+            }
+        }
+
+        async function fetchUserRole(userId) {
+            try {
+                const { data, error } = await supabase
+                    .from('profiles')
+                    .select('role')
+                    .eq('id', userId)
+                    .single();
+
+                if (error) {
+                    log(`❌ Error fetching role: ${error.message}`, 'error');
+                    document.getElementById('userRole').textContent = 'Unknown';
+                } else {
+                    document.getElementById('userRole').textContent = data.role;
+                    log(`✅ User role: ${data.role}`, 'success');
+                }
+            } catch (err) {
+                log(`❌ Error fetching role: ${err.message}`, 'error');
+            }
+        }
+
+        async function testLogin(role) {
+            const credentials = {
+                admin: { email: 'admin@Karansoftware.com', password: 'Password@123' },
+                employee: { email: 'employee@Karansoftware.com', password: 'Password@123' },
+                client: { email: 'client@Karansoftware.com', password: 'Password@123' }
+            };
+
+            const { email, password } = credentials[role];
+            
+            try {
+                log(`🔐 Testing ${role} login: ${email}`);
+                
+                const { data, error } = await supabase.auth.signInWithPassword({
+                    email,
+                    password,
+                });
+
+                if (error) {
+                    log(`❌ ${role} login failed: ${error.message}`, 'error');
+                    return;
+                }
+
+                log(`✅ ${role} login successful!`, 'success');
+                updateUserInfo(data.user);
+
+            } catch (err) {
+                log(`❌ ${role} login error: ${err.message}`, 'error');
+            }
+        }
+
+        async function testDataAccess() {
+            try {
+                log('\n🔍 Testing data access...');
+
+                // Test services access
+                log('📋 Testing services table access...');
+                const { data: services, error: servicesError } = await supabase
+                    .from('services')
+                    .select('*')
+                    .limit(5);
+
+                if (servicesError) {
+                    log(`❌ Services access failed: ${servicesError.message}`, 'error');
+                } else {
+                    log(`✅ Services accessible (${services.length} records)`, 'success');
+                    services.forEach(s => log(`   - ${s.name}: $${s.price}`));
+                }
+
+                // Test profiles access
+                log('👥 Testing profiles table access...');
+                const { data: profiles, error: profilesError } = await supabase
+                    .from('profiles')
+                    .select('*')
+                    .limit(5);
+
+                if (profilesError) {
+                    log(`❌ Profiles access failed: ${profilesError.message}`, 'error');
+                } else {
+                    log(`✅ Profiles accessible (${profiles.length} records)`, 'success');
+                    profiles.forEach(p => log(`   - ${p.email} (${p.role})`));
+                }
+
+                // Test projects access
+                log('📁 Testing projects table access...');
+                const { data: projects, error: projectsError } = await supabase
+                    .from('projects')
+                    .select('*')
+                    .limit(5);
+
+                if (projectsError) {
+                    log(`❌ Projects access failed: ${projectsError.message}`, 'error');
+                } else {
+                    log(`✅ Projects accessible (${projects.length} records)`, 'success');
+                    projects.forEach(p => log(`   - ${p.title} (${p.status})`));
+                }
+
+            } catch (err) {
+                log(`❌ Data access error: ${err.message}`, 'error');
+            }
+        }
+
+        async function logout() {
+            try {
+                const { error } = await supabase.auth.signOut();
+                if (error) {
+                    log(`❌ Logout failed: ${error.message}`, 'error');
+                } else {
+                    log('✅ Logged out successfully', 'success');
+                    updateUserInfo(null);
+                }
+            } catch (err) {
+                log(`❌ Logout error: ${err.message}`, 'error');
+            }
+        }
+
+        async function seedData() {
+            log('\n🌱 Starting data seeding...');
+            
+            const users = [
+                { email: 'admin@Karansoftware.com', full_name: 'Karan Admin', role: 'admin' },
+                { email: 'employee@Karansoftware.com', full_name: 'Sam Employee', role: 'employee' },
+                { email: 'client@Karansoftware.com', full_name: 'Alex Client', role: 'client' }
+            ];
+
+            const password = 'Password@123';
+
+            // Create users with service role (need to create new client with service role key)
+            const serviceSupabase = createClient('https://wixxuubimcazzlzsxbfl.supabase.co', 'YOUR_SERVICE_ROLE_KEY_HERE', {
+                auth: { autoRefreshToken: false, persistSession: false }
+            });
+
+            log('⚠️  Please replace YOUR_SERVICE_ROLE_KEY_HERE with your actual service role key in the code', 'warning');
+            log('📋 Or use the Supabase Dashboard to create users manually:', 'warning');
+            log('   - Go to Authentication → Users → Add user');
+            log('   - Create 3 users with emails and password: Password@123');
+            log('   - Then create their profiles in the profiles table');
+        }
+
+        async function createSampleProjects() {
+            log('\n📁 Creating sample projects...');
+            log('⚠️  This requires users to be created first', 'warning');
+            log('📋 Please create users manually in Supabase Dashboard first', 'warning');
+        }
+
+        // Check current session on load
+        supabase.auth.onAuthStateChange((event, session) => {
+            if (event === 'SIGNED_IN') {
+                updateUserInfo(session.user);
+            } else if (event === 'SIGNED_OUT') {
+                updateUserInfo(null);
+            }
+        });
+
+        // Initial session check
+        supabase.auth.getSession().then(({ data: { session } }) => {
+            if (session) {
+                updateUserInfo(session.user);
+                log('✅ Found existing session', 'success');
+            } else {
+                log('ℹ️  No existing session found');
+            }
+        });
+    </script>
+</body>
+</html>
